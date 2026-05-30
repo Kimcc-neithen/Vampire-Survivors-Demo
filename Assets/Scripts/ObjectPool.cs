@@ -21,7 +21,8 @@ public class ObjectPool : MonoBehaviour
 
     void Awake()
     {
-        Instance = this;
+        if (Instance == null) Instance = this;
+        else Destroy(gameObject);
     }
 
     void Start()
@@ -44,7 +45,7 @@ public class ObjectPool : MonoBehaviour
         }
     }
 
-    //从池子里“借”一个对象出来用
+    // 从池子里“借”一个对象出来用
     public GameObject SpawnFromPool(string tag, Vector3 position, Quaternion rotation)
     {
         if (!poolDictionary.ContainsKey(tag))
@@ -53,23 +54,46 @@ public class ObjectPool : MonoBehaviour
             return null;
         }
 
-        // 从队列头部取出一个对象
-        GameObject objectToSpawn = poolDictionary[tag].Dequeue();
+        GameObject objectToSpawn = null;
 
-        // 激活并设置位置
-        objectToSpawn.SetActive(true);
-        objectToSpawn.transform.position = position;
-        objectToSpawn.transform.rotation = rotation;
+        // 优化点：检查池子里有没有处于隐藏（闲置）状态的物体
+        if (poolDictionary[tag].Count > 0)
+        {
+            objectToSpawn = poolDictionary[tag].Dequeue();
+        }
+        else
+        {
+            // 如果原本预生成的数量不够用了，动态实例化一个新的扩容，防止游戏卡死
+            // 找到对应的配置项预制体
+            Pool targetPool = pools.Find(p => p.tag == tag);
+            if (targetPool != null)
+            {
+                objectToSpawn = Instantiate(targetPool.prefab, transform);
+            }
+        }
 
-        //用完之后重新放回队列尾部，实现循环利用
-        poolDictionary[tag].Enqueue(objectToSpawn);
+        if (objectToSpawn != null)
+        {
+            // 激活并设置位置
+            objectToSpawn.transform.position = position;
+            objectToSpawn.transform.rotation = rotation;
+            objectToSpawn.SetActive(true);
+        }
 
         return objectToSpawn;
     }
 
-    //把对象“还”回池子里（隐藏它）
-    public void ReturnToPool(GameObject obj)
+    // 把对象“还”回池子里（由子弹或怪物自己到期时调用）
+    public void ReturnToPool(string tag, GameObject obj)
     {
-        obj.SetActive(false);
+        if (poolDictionary.ContainsKey(tag))
+        {
+            obj.SetActive(false); // 隐藏它
+            poolDictionary[tag].Enqueue(obj); // 当它彻底应回收时，塞回队列尾部
+        }
+        else
+        {
+            Destroy(obj); // 如果找不到池子，就直接销毁，防止内存泄漏
+        }
     }
 }
